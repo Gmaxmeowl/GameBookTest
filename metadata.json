@@ -1,0 +1,5 @@
+{
+  "name": "IF-Engine (Interactive Fiction Framework)",
+  "description": "A senior-grade, extensible framework for interactive fiction featuring inventory management, relationship tracking, and a conditional logic system.",
+  "requestFramePermissions": []
+}
