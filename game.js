@@ -177,6 +177,9 @@ window.showDebugInfo = () => {
  * ДВИЖОК ЛОГИКИ
  */
 let messageQueue = [];
+let typingInterval = null;
+let typingText = "";
+let isTyping = false;
 
 function interpolateText(text) {
     if (!text) return "";
@@ -266,14 +269,53 @@ function checkTriggers(charId) {
     });
 }
 
+function setTypingState(active) {
+    const skipBtn = document.getElementById('skip-typing');
+    if (!skipBtn) return;
+    if (active) {
+        skipBtn.classList.remove('hidden');
+    } else {
+        skipBtn.classList.add('hidden');
+    }
+}
+
+function startTypewriter(text) {
+    const sceneEl = document.getElementById('scene-text');
+    if (!sceneEl) return;
+    const fullText = interpolateText(text);
+    typingText = fullText;
+    let index = 0;
+    sceneEl.textContent = "";
+    clearInterval(typingInterval);
+    isTyping = true;
+    setTypingState(true);
+    typingInterval = setInterval(() => {
+        index += 1;
+        sceneEl.textContent = fullText.slice(0, index);
+        if (index >= fullText.length) {
+            clearInterval(typingInterval);
+            isTyping = false;
+            setTypingState(false);
+        }
+    }, 25);
+}
+
+function skipTypewriter() {
+    if (!isTyping) return;
+    const sceneEl = document.getElementById('scene-text');
+    clearInterval(typingInterval);
+    isTyping = false;
+    if (sceneEl) sceneEl.textContent = typingText;
+    setTypingState(false);
+}
+
 /** 
  * РЕНДЕРИНГ И ИНТЕРФЕЙС
  */
 function renderScene(sceneId) {
     const scene = scenes[sceneId] || Object.values(scenes)[0];
     gameState.currentSceneId = scene.id;
-    const sceneEl = document.getElementById('scene-text');
-    if (sceneEl) sceneEl.textContent = interpolateText(scene.text);
+    startTypewriter(scene.text);
     const container = document.getElementById('choices-container');
     if (container) {
         container.innerHTML = '';
@@ -281,8 +323,10 @@ function renderScene(sceneId) {
             if (choice.isActive === false) return;
             const btn = document.createElement('button');
             btn.className = 'choice-btn';
-            btn.innerHTML = `<span class="choice-number">${index+1}</span><span class="font-medium">${choice.text}</span>`;
+            const hasConditions = (choice.ruleChains || []).some(chain => (chain.conditions || []).length > 0);
+            btn.innerHTML = `<span class="choice-number">${index+1}</span><span class="font-medium flex-grow">${choice.text}</span>${hasConditions ? '<span class="choice-meta">условие</span>' : ''}`;
             btn.onclick = async () => {
+                skipTypewriter();
                 const chains = choice.ruleChains || [];
                 let found = false;
                 for (const chain of chains) {
@@ -760,7 +804,7 @@ window.addDB = (tab) => { const id = prompt("ID (только латиница):
 window.addNewScene = () => { const id = prompt("ID Сцены:"); if(id && !scenes[id]) { scenes[id]={id,name:id,text:"...",type:"normal",choices:[]}; editingSceneId=id; renderEditor(); } };
 
 window.exportGameFile = () => {
-    const fileContent = `/** ESCANOR EXPORT v3.4.1 **/\nlet gameConfig = ${JSON.stringify(gameConfig, null, 4)};\nlet masterItems = ${JSON.stringify(masterItems, null, 4)};\nlet masterCharacters = ${JSON.stringify(masterCharacters, null, 4)};\nlet masterFlags = ${JSON.stringify(masterFlags, null, 4)};\nlet scenes = ${JSON.stringify(scenes, null, 4)};\nlet gameState = ${JSON.stringify(gameState, null, 4)};\nconst INITIAL_STATE = JSON.parse(JSON.stringify(gameState));\n\n${applyUIStyles.toString()}\n${interpolateText.toString()}\n${showNextMessage.toString()}\n${evaluateConditions.toString()}\n${executeActions.toString()}\n${checkTriggers.toString()}\n${renderScene.toString()}\n${updateUI.toString()}\n${saveToLocalStorage.toString()}\n\ndocument.addEventListener('DOMContentLoaded', () => { const saved = localStorage.getItem('if_engine_v3'); if(saved) gameState = JSON.parse(saved); applyUIStyles(); window.showMainMenu(); });`.trim();
+    const fileContent = `/** ESCANOR EXPORT v3.4.1 **/\nlet gameConfig = ${JSON.stringify(gameConfig, null, 4)};\nlet masterItems = ${JSON.stringify(masterItems, null, 4)};\nlet masterCharacters = ${JSON.stringify(masterCharacters, null, 4)};\nlet masterFlags = ${JSON.stringify(masterFlags, null, 4)};\nlet scenes = ${JSON.stringify(scenes, null, 4)};\nlet gameState = ${JSON.stringify(gameState, null, 4)};\nconst INITIAL_STATE = JSON.parse(JSON.stringify(gameState));\n\n${applyUIStyles.toString()}\n${interpolateText.toString()}\n${showNextMessage.toString()}\n${setTypingState.toString()}\n${startTypewriter.toString()}\n${skipTypewriter.toString()}\n${evaluateConditions.toString()}\n${executeActions.toString()}\n${checkTriggers.toString()}\n${renderScene.toString()}\n${updateUI.toString()}\n${saveToLocalStorage.toString()}\n\ndocument.addEventListener('DOMContentLoaded', () => {\n    document.getElementById('skip-typing')?.addEventListener('click', skipTypewriter);\n    const fontSelect = document.getElementById('font-selector');\n    if (fontSelect) {\n        fontSelect.value = gameConfig.ui.gameFontFamily === 'serif' ? 'serif' : gameConfig.ui.gameFontFamily === 'monospace' ? 'monospace' : 'sans';\n        fontSelect.addEventListener('change', (event) => {\n            const nextFont = event.target.value;\n            gameConfig.ui.gameFontFamily = nextFont === 'serif' ? 'serif' : nextFont === 'monospace' ? 'monospace' : 'sans';\n            applyUIStyles();\n        });\n    }\n    const saved = localStorage.getItem('if_engine_v3');\n    if(saved) gameState = JSON.parse(saved);\n    applyUIStyles();\n    window.showMainMenu();\n});`.trim();
     const b = new Blob([fileContent], { type: 'application/javascript' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'game.js'; a.click();
 };
@@ -788,6 +832,16 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-save').onclick = () => { saveToLocalStorage(); alert('Сохранено!'); };
     document.getElementById('btn-load').onclick = () => { window.continueGame(); alert('Загружено!'); };
     document.getElementById('btn-reset').onclick = () => { window.startNewGame(); };
+    document.getElementById('skip-typing')?.addEventListener('click', skipTypewriter);
+    const fontSelect = document.getElementById('font-selector');
+    if (fontSelect) {
+        fontSelect.value = gameConfig.ui.gameFontFamily === 'serif' ? 'serif' : gameConfig.ui.gameFontFamily === 'monospace' ? 'monospace' : 'sans';
+        fontSelect.addEventListener('change', (event) => {
+            const nextFont = event.target.value;
+            gameConfig.ui.gameFontFamily = nextFont === 'serif' ? 'serif' : nextFont === 'monospace' ? 'monospace' : 'sans';
+            applyUIStyles();
+        });
+    }
     const saved = localStorage.getItem('if_engine_v3');
     if (saved) gameState = JSON.parse(saved);
     updateUI();
